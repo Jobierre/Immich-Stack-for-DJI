@@ -1,7 +1,8 @@
 import os
 import pytest
 import responses as responses_lib
-from stack_dng import load_config, fetch_all_assets
+from pathlib import Path
+from stack_dng import load_config, fetch_all_assets, is_stacked, find_pairs
 
 def test_load_config_ok(monkeypatch):
     monkeypatch.setenv("IMMICH_URL", "https://immich.test")
@@ -64,3 +65,63 @@ def test_fetch_all_assets_two_pages():
     )
     assets = fetch_all_assets("https://immich.test", "test-key")
     assert len(assets) == 2
+
+
+def _asset(id_, name, stack_count=0, stack=None):
+    return {"id": id_, "originalFileName": name, "stackCount": stack_count, "stack": stack}
+
+
+def test_is_stacked_false():
+    assert is_stacked(_asset("1", "A.JPG")) is False
+
+
+def test_is_stacked_true_by_count():
+    assert is_stacked(_asset("1", "A.JPG", stack_count=1)) is True
+
+
+def test_is_stacked_true_by_stack_field():
+    assert is_stacked(_asset("1", "A.JPG", stack={"id": "s1", "assetCount": 2})) is True
+
+
+def test_find_pairs_basic():
+    assets = [
+        _asset("1", "DJI_0763.JPG"),
+        _asset("2", "DJI_0763.DNG"),
+        _asset("3", "DJI_0764.JPG"),
+        _asset("4", "DJI_0764.DNG"),
+    ]
+    pairs = find_pairs(assets)
+    assert len(pairs) == 2
+    bases = {p[0] for p in pairs}
+    assert "DJI_0763" in bases
+    assert "DJI_0764" in bases
+
+
+def test_find_pairs_jpeg_extension():
+    assets = [_asset("1", "DJI_0763.JPEG"), _asset("2", "DJI_0763.DNG")]
+    pairs = find_pairs(assets)
+    assert len(pairs) == 1
+    _, jpg, dng = pairs[0]
+    assert jpg["id"] == "1"
+    assert dng["id"] == "2"
+
+
+def test_find_pairs_case_insensitive():
+    assets = [_asset("1", "dji_0763.jpg"), _asset("2", "DJI_0763.DNG")]
+    pairs = find_pairs(assets)
+    assert len(pairs) == 1
+
+
+def test_find_pairs_no_dng():
+    assert find_pairs([_asset("1", "DJI_0763.JPG")]) == []
+
+
+def test_find_pairs_no_jpg():
+    assert find_pairs([_asset("1", "DJI_0763.DNG")]) == []
+
+
+def test_find_pairs_jpg_is_first():
+    assets = [_asset("1", "DJI_0763.JPG"), _asset("2", "DJI_0763.DNG")]
+    _, jpg, dng = find_pairs(assets)[0]
+    assert Path(jpg["originalFileName"]).suffix.upper() in (".JPG", ".JPEG")
+    assert Path(dng["originalFileName"]).suffix.upper() == ".DNG"

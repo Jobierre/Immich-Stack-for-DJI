@@ -40,3 +40,27 @@ def fetch_all_assets(url: str, api_key: str) -> list[dict]:
         page += 1
 
     return assets
+
+
+def is_stacked(asset: dict) -> bool:
+    return asset.get("stackCount", 0) > 0 or asset.get("stack") is not None
+
+
+def find_pairs(assets: list[dict]) -> list[tuple[str, dict, dict]]:
+    by_base: dict[str, dict] = defaultdict(dict)
+
+    for asset in assets:
+        name = asset["originalFileName"]
+        base = Path(name).stem.upper()
+        ext = Path(name).suffix.upper()
+
+        if ext in (".JPG", ".JPEG"):
+            by_base[base]["jpg"] = asset
+        elif ext == ".DNG":
+            by_base[base]["dng"] = asset
+
+    return [
+        (base, group["jpg"], group["dng"])
+        for base, group in by_base.items()
+        if "jpg" in group and "dng" in group
+    ]
