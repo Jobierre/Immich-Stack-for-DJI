@@ -1,3 +1,4 @@
 *.DNG
 *.jpg
 *.jpeg
+__pycache__
