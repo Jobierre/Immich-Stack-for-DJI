@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import argparse
 from pathlib import Path
@@ -66,6 +67,11 @@ def find_pairs(assets: list[dict]) -> list[tuple[str, dict, dict]]:
     ]
 
 
+def filter_pairs(pairs: list[tuple], pattern: str) -> list[tuple]:
+    compiled = re.compile(pattern, re.IGNORECASE)
+    return [(base, jpg, dng) for base, jpg, dng in pairs if compiled.fullmatch(base)]
+
+
 def create_stack(url: str, api_key: str, jpeg_id: str, dng_id: str) -> dict:
     headers = {"x-api-key": api_key, "Content-Type": "application/json"}
     resp = requests.post(
@@ -83,6 +89,8 @@ def main():
     group.add_argument("--dry-run", action="store_true", help="Lister les paires sans agir")
     group.add_argument("--test-one", action="store_true", help="Empiler une seule paire")
     group.add_argument("--run", action="store_true", help="Empiler toutes les paires")
+    parser.add_argument("--filter", default="DJI_.*", metavar="REGEX",
+                        help="Regex sur le nom de base des fichiers (défaut: DJI_.*)")
     args = parser.parse_args()
 
     config = load_config()
@@ -93,7 +101,12 @@ def main():
     print(f"  {len(assets)} images trouvées")
 
     pairs = find_pairs(assets)
-    print(f"  {len(pairs)} paires JPG/DNG détectées")
+    try:
+        pairs = filter_pairs(pairs, args.filter)
+    except re.error as e:
+        print(f"Erreur : regex invalide '{args.filter}' : {e}", file=sys.stderr)
+        sys.exit(1)
+    print(f"  {len(pairs)} paires JPG/DNG détectées (filtre: {args.filter})")
 
     to_stack = [
         (base, jpg, dng)

@@ -1,9 +1,11 @@
 import os
+import re
 import json
 import pytest
 import responses as responses_lib
 from pathlib import Path
-from stack_dng import load_config, fetch_all_assets, is_stacked, find_pairs, create_stack
+from unittest.mock import patch
+from stack_dng import load_config, fetch_all_assets, is_stacked, find_pairs, filter_pairs, create_stack
 
 def test_load_config_ok(monkeypatch):
     monkeypatch.setenv("IMMICH_URL", "https://immich.test")
@@ -21,14 +23,16 @@ def test_load_config_trailing_slash(monkeypatch):
 def test_load_config_missing_url(monkeypatch):
     monkeypatch.delenv("IMMICH_URL", raising=False)
     monkeypatch.setenv("IMMICH_API_KEY", "my-key")
-    with pytest.raises(SystemExit):
-        load_config()
+    with patch("stack_dng.load_dotenv"):  # empêche le .env réel de restaurer les vars
+        with pytest.raises(SystemExit):
+            load_config()
 
 def test_load_config_missing_key(monkeypatch):
     monkeypatch.setenv("IMMICH_URL", "https://immich.test")
     monkeypatch.delenv("IMMICH_API_KEY", raising=False)
-    with pytest.raises(SystemExit):
-        load_config()
+    with patch("stack_dng.load_dotenv"):
+        with pytest.raises(SystemExit):
+            load_config()
 
 @responses_lib.activate
 def test_fetch_all_assets_single_page():
@@ -126,6 +130,37 @@ def test_find_pairs_jpg_is_first():
     _, jpg, dng = find_pairs(assets)[0]
     assert Path(jpg["originalFileName"]).suffix.upper() in (".JPG", ".JPEG")
     assert Path(dng["originalFileName"]).suffix.upper() == ".DNG"
+
+
+def _pairs_from_names(*names):
+    """Construit des paires fictives à partir de noms de base."""
+    return [(name, _asset("j", f"{name}.JPG"), _asset("d", f"{name}.DNG")) for name in names]
+
+
+def test_filter_pairs_default_dji():
+    pairs = _pairs_from_names("DJI_0763", "IMG_1234", "DJI_0764")
+    result = filter_pairs(pairs, "DJI_.*")
+    assert [p[0] for p in result] == ["DJI_0763", "DJI_0764"]
+
+def test_filter_pairs_all():
+    pairs = _pairs_from_names("DJI_0763", "IMG_1234")
+    result = filter_pairs(pairs, ".*")
+    assert len(result) == 2
+
+def test_filter_pairs_case_insensitive():
+    pairs = _pairs_from_names("dji_0763")
+    result = filter_pairs(pairs, "DJI_.*")
+    assert len(result) == 1
+
+def test_filter_pairs_no_match():
+    pairs = _pairs_from_names("IMG_1234", "HERO_001")
+    result = filter_pairs(pairs, "DJI_.*")
+    assert result == []
+
+def test_filter_pairs_specific_range():
+    pairs = _pairs_from_names("DJI_0760", "DJI_0763", "DJI_0770")
+    result = filter_pairs(pairs, r"DJI_076\d")
+    assert [p[0] for p in result] == ["DJI_0760", "DJI_0763"]
 
 
 @responses_lib.activate
