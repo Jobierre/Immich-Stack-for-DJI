@@ -1,8 +1,9 @@
 import os
+import json
 import pytest
 import responses as responses_lib
 from pathlib import Path
-from stack_dng import load_config, fetch_all_assets, is_stacked, find_pairs
+from stack_dng import load_config, fetch_all_assets, is_stacked, find_pairs, create_stack
 
 def test_load_config_ok(monkeypatch):
     monkeypatch.setenv("IMMICH_URL", "https://immich.test")
@@ -125,3 +126,17 @@ def test_find_pairs_jpg_is_first():
     _, jpg, dng = find_pairs(assets)[0]
     assert Path(jpg["originalFileName"]).suffix.upper() in (".JPG", ".JPEG")
     assert Path(dng["originalFileName"]).suffix.upper() == ".DNG"
+
+
+@responses_lib.activate
+def test_create_stack_jpeg_is_primary():
+    responses_lib.add(
+        responses_lib.POST,
+        "https://immich.test/api/stacks",
+        json={"id": "stack-1", "primaryAssetId": "jpeg-1"},
+        status=200,
+    )
+    result = create_stack("https://immich.test", "test-key", "jpeg-1", "dng-1")
+    assert result["primaryAssetId"] == "jpeg-1"
+    payload = json.loads(responses_lib.calls[0].request.body)
+    assert payload["assetIds"] == ["jpeg-1", "dng-1"]

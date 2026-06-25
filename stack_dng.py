@@ -64,3 +64,14 @@ def find_pairs(assets: list[dict]) -> list[tuple[str, dict, dict]]:
         for base, group in by_base.items()
         if "jpg" in group and "dng" in group
     ]
+
+
+def create_stack(url: str, api_key: str, jpeg_id: str, dng_id: str) -> dict:
+    headers = {"x-api-key": api_key, "Content-Type": "application/json"}
+    resp = requests.post(
+        f"{url}/api/stacks",
+        headers=headers,
+        json={"assetIds": [jpeg_id, dng_id]},
+    )
+    resp.raise_for_status()
+    return resp.json()
