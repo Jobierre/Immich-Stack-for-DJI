@@ -5,7 +5,10 @@ import pytest
 import responses as responses_lib
 from pathlib import Path
 from unittest.mock import patch
-from stack_dng import load_config, fetch_all_assets, is_stacked, find_pairs, filter_pairs, create_stack
+from stack_dng import (
+    load_config, fetch_all_assets, is_stacked, find_pairs, filter_pairs,
+    fetch_all_stacks, delete_stack, _primary_base, create_stack,
+)
 
 def test_load_config_ok(monkeypatch):
     monkeypatch.setenv("IMMICH_URL", "https://immich.test")
@@ -161,6 +164,47 @@ def test_filter_pairs_specific_range():
     pairs = _pairs_from_names("DJI_0760", "DJI_0763", "DJI_0770")
     result = filter_pairs(pairs, r"DJI_076\d")
     assert [p[0] for p in result] == ["DJI_0760", "DJI_0763"]
+
+
+def _stack(stack_id, primary_id, primary_name, other_name):
+    return {
+        "id": stack_id,
+        "primaryAssetId": primary_id,
+        "assets": [
+            {"id": primary_id, "originalFileName": primary_name},
+            {"id": "other", "originalFileName": other_name},
+        ],
+    }
+
+
+def test_primary_base_found():
+    stack = _stack("s1", "p1", "IMG_1234.JPG", "IMG_1234.DNG")
+    assert _primary_base(stack) == "IMG_1234"
+
+def test_primary_base_not_found():
+    stack = {"id": "s1", "primaryAssetId": "missing", "assets": []}
+    assert _primary_base(stack) == ""
+
+
+@responses_lib.activate
+def test_fetch_all_stacks():
+    responses_lib.add(
+        responses_lib.GET,
+        "https://immich.test/api/stacks",
+        json=[_stack("s1", "p1", "IMG_1234.JPG", "IMG_1234.DNG")],
+        status=200,
+    )
+    stacks = fetch_all_stacks("https://immich.test", "test-key")
+    assert len(stacks) == 1
+    assert stacks[0]["id"] == "s1"
+
+
+@responses_lib.activate
+def test_delete_stack():
+    responses_lib.add(responses_lib.DELETE, "https://immich.test/api/stacks/s1", status=200)
+    delete_stack("https://immich.test", "test-key", "s1")
+    assert len(responses_lib.calls) == 1
+    assert "/api/stacks/s1" in responses_lib.calls[0].request.url
 
 
 @responses_lib.activate
