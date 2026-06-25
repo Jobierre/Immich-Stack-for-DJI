@@ -75,3 +75,58 @@ def create_stack(url: str, api_key: str, jpeg_id: str, dng_id: str) -> dict:
     )
     resp.raise_for_status()
     return resp.json()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Empile les paires DJI JPG/DNG sur Immich.")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--dry-run", action="store_true", help="Lister les paires sans agir")
+    group.add_argument("--test-one", action="store_true", help="Empiler une seule paire")
+    group.add_argument("--run", action="store_true", help="Empiler toutes les paires")
+    args = parser.parse_args()
+
+    config = load_config()
+    url, api_key = config["url"], config["api_key"]
+
+    print("Récupération des assets Immich...")
+    assets = fetch_all_assets(url, api_key)
+    print(f"  {len(assets)} images trouvées")
+
+    pairs = find_pairs(assets)
+    print(f"  {len(pairs)} paires JPG/DNG détectées")
+
+    to_stack = [
+        (base, jpg, dng)
+        for base, jpg, dng in pairs
+        if not is_stacked(jpg) and not is_stacked(dng)
+    ]
+    skipped = len(pairs) - len(to_stack)
+    print(f"  {skipped} paires déjà stackées (ignorées)")
+    print(f"  {len(to_stack)} paires à empiler")
+
+    if args.test_one:
+        to_stack = to_stack[:1]
+        if to_stack:
+            print("\nMode test-one : traitement d'une seule paire")
+
+    errors = 0
+    for base, jpg, dng in to_stack:
+        label = f"{jpg['originalFileName']} + {dng['originalFileName']}"
+        if args.dry_run:
+            print(f"[DRY-RUN] Stack : {label}")
+        else:
+            try:
+                create_stack(url, api_key, jpg["id"], dng["id"])
+                print(f"  Stacké : {label}")
+            except requests.HTTPError as e:
+                print(f"  ERREUR {label} : {e}", file=sys.stderr)
+                errors += 1
+
+    print("\nTerminé.")
+    if errors:
+        print(f"  {errors} erreur(s) — voir les messages ci-dessus", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
